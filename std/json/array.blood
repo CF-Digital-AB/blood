@@ -1,0 +1,406 @@
+/// `std.Json` and `std.JsonSchema` for fixed arrays: `[T; N]` is a JSON array of exactly `N` items.
+///
+/// An `impl` cannot be generic over a length, so each length from 1 to 16 has its own. That covers
+/// points, colors, boxes and matrices, alone or inside `Vec`, `Option`, `Map` and each other. A
+/// longer one is a `Vec<T>`, or a struct of shorter ones.
+namespace std
+
+/// Writes the items of a fixed array.
+priv fn json_put_items<T: std.Json>(xs: [T], mut out: [u8], mut at: u64) {
+    json_put_byte(mut out, mut at, '[')
+    for i in 0..xs.len() {
+        if i > 0 { json_put_byte(mut out, mut at, ',') }
+        std.Json.to_json(xs[i], mut out, mut at)
+    }
+    json_put_byte(mut out, mut at, ']')
+}
+
+/// Reads item `i` of `n`, with the `[` or `,` before it and, for the last one, the `]` after it.
+@overflow(wrap)
+priv fn json_item<T: std.Json>(bytes: [u8], mut at: u64, depth: u64, i: u64, n: u64) -> T fails { std.json.Bad } {
+    let start: u64 = std.json.skip_ws(bytes, at)
+    if i == 0 {
+        if start >= bytes.len() || bytes[start] != '[' { fail json_bad_at(bytes, mut at, start, "a list") }
+        if depth >= std.json.MAX_DEPTH { fail json_bad_depth(start, false) }
+        let first: u64 = std.json.skip_ws(bytes, start + 1)
+        if first < bytes.len() && bytes[first] == ']' { fail json_bad_items(bytes, mut at, first, "", n) }
+    } else if start >= bytes.len() || bytes[start] != ',' {
+        fail json_bad_items(bytes, mut at, start, "`,`", n)
+    }
+    at = start + 1
+    let x: T = std.Json.from_json_at(bytes, mut at, depth + 1)?
+    if i + 1 == n {
+        let end: u64 = std.json.skip_ws(bytes, at)
+        if end >= bytes.len() || bytes[end] != ']' { fail json_bad_items(bytes, mut at, end, "`]`", n) }
+        at = end + 1
+    }
+    x
+}
+
+/// The refusal where a list of `n` stops fitting: a `]` that comes too early or a `,` that comes too
+/// late is about how many items there are, and anything else about the missing `sign`.
+@cold
+priv fn json_bad_items(bytes: [u8], mut at: u64, pos: u64, sign: str, n: u64) -> std.json.Bad {
+    let counts = pos < bytes.len() && (bytes[pos] == ']' || bytes[pos] == ',')
+    let expected = if !counts { sign.clone() } else if n == 1 { "a list of 1 item" } else { "a list of $n items" }
+    json_bad_punct_at(bytes, mut at, pos, expected)
+}
+
+/// The schema of a `Vec<T>` that has exactly `n` items.
+priv fn json_schema_items<T: std.JsonSchema>(n: u64) -> std.json.Value {
+    let list = json_schema_set(schema_typed("array"), "items", T.json_schema())
+    let least = json_schema_set(move list, "minItems", std.json.Value.from_u64(n))
+    json_schema_set(move least, "maxItems", std.json.Value.from_u64(n))
+}
+
+impl<T: std.Json> std.Json for [T; 1] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 1)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 1] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(1) }
+}
+
+impl<T: std.Json> std.Json for [T; 2] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 2)?, json_item(bytes, mut at, depth, 1, 2)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 2] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(2) }
+}
+
+impl<T: std.Json> std.Json for [T; 3] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 3)?, json_item(bytes, mut at, depth, 1, 3)?,
+            json_item(bytes, mut at, depth, 2, 3)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 3] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(3) }
+}
+
+impl<T: std.Json> std.Json for [T; 4] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 4)?, json_item(bytes, mut at, depth, 1, 4)?,
+            json_item(bytes, mut at, depth, 2, 4)?, json_item(bytes, mut at, depth, 3, 4)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 4] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(4) }
+}
+
+impl<T: std.Json> std.Json for [T; 5] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 5)?, json_item(bytes, mut at, depth, 1, 5)?,
+            json_item(bytes, mut at, depth, 2, 5)?, json_item(bytes, mut at, depth, 3, 5)?,
+            json_item(bytes, mut at, depth, 4, 5)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 5] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(5) }
+}
+
+impl<T: std.Json> std.Json for [T; 6] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 6)?, json_item(bytes, mut at, depth, 1, 6)?,
+            json_item(bytes, mut at, depth, 2, 6)?, json_item(bytes, mut at, depth, 3, 6)?,
+            json_item(bytes, mut at, depth, 4, 6)?, json_item(bytes, mut at, depth, 5, 6)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 6] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(6) }
+}
+
+impl<T: std.Json> std.Json for [T; 7] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 7)?, json_item(bytes, mut at, depth, 1, 7)?,
+            json_item(bytes, mut at, depth, 2, 7)?, json_item(bytes, mut at, depth, 3, 7)?,
+            json_item(bytes, mut at, depth, 4, 7)?, json_item(bytes, mut at, depth, 5, 7)?,
+            json_item(bytes, mut at, depth, 6, 7)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 7] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(7) }
+}
+
+impl<T: std.Json> std.Json for [T; 8] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 8)?, json_item(bytes, mut at, depth, 1, 8)?,
+            json_item(bytes, mut at, depth, 2, 8)?, json_item(bytes, mut at, depth, 3, 8)?,
+            json_item(bytes, mut at, depth, 4, 8)?, json_item(bytes, mut at, depth, 5, 8)?,
+            json_item(bytes, mut at, depth, 6, 8)?, json_item(bytes, mut at, depth, 7, 8)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 8] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(8) }
+}
+
+impl<T: std.Json> std.Json for [T; 9] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 9)?, json_item(bytes, mut at, depth, 1, 9)?,
+            json_item(bytes, mut at, depth, 2, 9)?, json_item(bytes, mut at, depth, 3, 9)?,
+            json_item(bytes, mut at, depth, 4, 9)?, json_item(bytes, mut at, depth, 5, 9)?,
+            json_item(bytes, mut at, depth, 6, 9)?, json_item(bytes, mut at, depth, 7, 9)?,
+            json_item(bytes, mut at, depth, 8, 9)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 9] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(9) }
+}
+
+impl<T: std.Json> std.Json for [T; 10] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 10)?, json_item(bytes, mut at, depth, 1, 10)?,
+            json_item(bytes, mut at, depth, 2, 10)?, json_item(bytes, mut at, depth, 3, 10)?,
+            json_item(bytes, mut at, depth, 4, 10)?, json_item(bytes, mut at, depth, 5, 10)?,
+            json_item(bytes, mut at, depth, 6, 10)?, json_item(bytes, mut at, depth, 7, 10)?,
+            json_item(bytes, mut at, depth, 8, 10)?, json_item(bytes, mut at, depth, 9, 10)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 10] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(10) }
+}
+
+impl<T: std.Json> std.Json for [T; 11] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 11)?, json_item(bytes, mut at, depth, 1, 11)?,
+            json_item(bytes, mut at, depth, 2, 11)?, json_item(bytes, mut at, depth, 3, 11)?,
+            json_item(bytes, mut at, depth, 4, 11)?, json_item(bytes, mut at, depth, 5, 11)?,
+            json_item(bytes, mut at, depth, 6, 11)?, json_item(bytes, mut at, depth, 7, 11)?,
+            json_item(bytes, mut at, depth, 8, 11)?, json_item(bytes, mut at, depth, 9, 11)?,
+            json_item(bytes, mut at, depth, 10, 11)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 11] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(11) }
+}
+
+impl<T: std.Json> std.Json for [T; 12] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 12)?, json_item(bytes, mut at, depth, 1, 12)?,
+            json_item(bytes, mut at, depth, 2, 12)?, json_item(bytes, mut at, depth, 3, 12)?,
+            json_item(bytes, mut at, depth, 4, 12)?, json_item(bytes, mut at, depth, 5, 12)?,
+            json_item(bytes, mut at, depth, 6, 12)?, json_item(bytes, mut at, depth, 7, 12)?,
+            json_item(bytes, mut at, depth, 8, 12)?, json_item(bytes, mut at, depth, 9, 12)?,
+            json_item(bytes, mut at, depth, 10, 12)?, json_item(bytes, mut at, depth, 11, 12)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 12] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(12) }
+}
+
+impl<T: std.Json> std.Json for [T; 13] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 13)?, json_item(bytes, mut at, depth, 1, 13)?,
+            json_item(bytes, mut at, depth, 2, 13)?, json_item(bytes, mut at, depth, 3, 13)?,
+            json_item(bytes, mut at, depth, 4, 13)?, json_item(bytes, mut at, depth, 5, 13)?,
+            json_item(bytes, mut at, depth, 6, 13)?, json_item(bytes, mut at, depth, 7, 13)?,
+            json_item(bytes, mut at, depth, 8, 13)?, json_item(bytes, mut at, depth, 9, 13)?,
+            json_item(bytes, mut at, depth, 10, 13)?, json_item(bytes, mut at, depth, 11, 13)?,
+            json_item(bytes, mut at, depth, 12, 13)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 13] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(13) }
+}
+
+impl<T: std.Json> std.Json for [T; 14] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 14)?, json_item(bytes, mut at, depth, 1, 14)?,
+            json_item(bytes, mut at, depth, 2, 14)?, json_item(bytes, mut at, depth, 3, 14)?,
+            json_item(bytes, mut at, depth, 4, 14)?, json_item(bytes, mut at, depth, 5, 14)?,
+            json_item(bytes, mut at, depth, 6, 14)?, json_item(bytes, mut at, depth, 7, 14)?,
+            json_item(bytes, mut at, depth, 8, 14)?, json_item(bytes, mut at, depth, 9, 14)?,
+            json_item(bytes, mut at, depth, 10, 14)?, json_item(bytes, mut at, depth, 11, 14)?,
+            json_item(bytes, mut at, depth, 12, 14)?, json_item(bytes, mut at, depth, 13, 14)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 14] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(14) }
+}
+
+impl<T: std.Json> std.Json for [T; 15] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 15)?, json_item(bytes, mut at, depth, 1, 15)?,
+            json_item(bytes, mut at, depth, 2, 15)?, json_item(bytes, mut at, depth, 3, 15)?,
+            json_item(bytes, mut at, depth, 4, 15)?, json_item(bytes, mut at, depth, 5, 15)?,
+            json_item(bytes, mut at, depth, 6, 15)?, json_item(bytes, mut at, depth, 7, 15)?,
+            json_item(bytes, mut at, depth, 8, 15)?, json_item(bytes, mut at, depth, 9, 15)?,
+            json_item(bytes, mut at, depth, 10, 15)?, json_item(bytes, mut at, depth, 11, 15)?,
+            json_item(bytes, mut at, depth, 12, 15)?, json_item(bytes, mut at, depth, 13, 15)?,
+            json_item(bytes, mut at, depth, 14, 15)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 15] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(15) }
+}
+
+impl<T: std.Json> std.Json for [T; 16] {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { json_put_items(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        [
+            json_item(bytes, mut at, depth, 0, 16)?, json_item(bytes, mut at, depth, 1, 16)?,
+            json_item(bytes, mut at, depth, 2, 16)?, json_item(bytes, mut at, depth, 3, 16)?,
+            json_item(bytes, mut at, depth, 4, 16)?, json_item(bytes, mut at, depth, 5, 16)?,
+            json_item(bytes, mut at, depth, 6, 16)?, json_item(bytes, mut at, depth, 7, 16)?,
+            json_item(bytes, mut at, depth, 8, 16)?, json_item(bytes, mut at, depth, 9, 16)?,
+            json_item(bytes, mut at, depth, 10, 16)?, json_item(bytes, mut at, depth, 11, 16)?,
+            json_item(bytes, mut at, depth, 12, 16)?, json_item(bytes, mut at, depth, 13, 16)?,
+            json_item(bytes, mut at, depth, 14, 16)?, json_item(bytes, mut at, depth, 15, 16)?,
+        ]
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        [
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+            T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?, T.absent()?,
+        ]
+    }
+}
+impl<T: std.JsonSchema> std.JsonSchema for [T; 16] {
+    fn json_schema() -> std.json.Value { json_schema_items<T>(16) }
+}

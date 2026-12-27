@@ -1,0 +1,92 @@
+/// Tests for fixed arrays in `std/json/array.blood`: exactly `N` items in text and schema, errors that
+/// say where and how many, and arrays inside `Vec`, `Option`, `Map`, structs and each other.
+namespace std.json.array_tests;
+
+@derive(std.Json, std.JsonSchema, std.Eq)
+priv struct Cells { priv cells: Vec<[f32; 4]> }
+
+@derive(std.Json, std.JsonSchema, std.Eq)
+priv struct Shape {
+    priv place: [f32; 3] = [0.0, 1.0, 0.0],
+    priv color: Option<[u8; 3]>,
+    priv turn: [[i64; 2]; 2],
+    priv names: std.Map<str, [str; 2]>,
+}
+
+/// Where reading `text` as a `T` stops and what it expected there, or `(0, "")` when it is read.
+priv fn refusal<T: std.Json>(text: str) -> (u64, str) {
+    try { let _: T = std.json.decode<T>(text)?; (0, "") } catch { e => (e.at, e.expected.clone()) }
+}
+
+/// `[1,2,..]` with `n` numbers.
+priv fn numbers(n: u64) -> str {
+    let parts: Vec<str> = ["$i" for i in 1..n + 1]
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// `T` reads and writes a list of `n` numbers, refuses one more and one fewer at the place where the
+/// list stops fitting, and its schema says `n`.
+priv fn exactly<T: std.Json + std.JsonSchema>(n: u64) -> bool fails { std.json.Bad } {
+    let text = numbers(n)
+    let items = if n == 1 { "a list of 1 item" } else { "a list of $n items" }
+    let kept: T = std.json.decode<T>(text)?
+    let (short, long) = (numbers(n - 1), numbers(n + 1))
+    let schema = std.json.encode(std.JsonSchema.json_schema<T>())
+    std.json.encode(kept) == text
+        && refusal<T>(short) == (short.len() - 1, items.clone())
+        && refusal<T>(long) == (text.len() - 1, move items)
+        && schema.contains("\"type\":\"array\"") && schema.contains("\"minItems\":$n,\"maxItems\":$n}")
+}
+
+test "every length from 1 to 16 is a JSON array of exactly that many items" {
+    assert exactly<[u64; 1]>(1)? && exactly<[u64; 2]>(2)? && exactly<[u64; 3]>(3)? && exactly<[u64; 4]>(4)?
+    assert exactly<[u64; 5]>(5)? && exactly<[u64; 6]>(6)? && exactly<[u64; 7]>(7)? && exactly<[u64; 8]>(8)?
+    assert exactly<[u64; 9]>(9)? && exactly<[u64; 10]>(10)? && exactly<[u64; 11]>(11)? && exactly<[u64; 12]>(12)?
+    assert exactly<[u64; 13]>(13)? && exactly<[u64; 14]>(14)? && exactly<[u64; 15]>(15)? && exactly<[u64; 16]>(16)?
+}
+
+test "a fixed array says where it stops fitting" {
+    for (text, at, expected) in [
+        ("7", 0u64, "a list"), ("null", 0, "a list"), ("", 0, "a list"),
+        ("[ ]", 2, "a list of 2 items"), ("[1 2]", 3, "`,`"), ("[1,\"a\"]", 3, "u64"), ("[1,]", 3, "u64"),
+        ("[1,2", 4, "`]`"), ("[1,2}", 4, "`]`"), ("[1", 2, "`,`"),
+    ] {
+        assert refusal<[u64; 2]>(text) == (at, expected.clone())
+    }
+    assert std.json.decode<[u64; 2]>(" [ 1 , 2 ] ")? == [1, 2]
+}
+
+test "derived types hold fixed arrays, alone and inside other containers" {
+    let c = Cells { cells: [[0.5, 1.0, 1.5, 2.0], [0.0, 0.0, 0.0, 1.0]] }
+    let text = std.json.encode(c)
+    assert std.json.decode<Cells>(text)? == c
+    assert std.json.decode<Cells>("{\"cells\":[]}")? == Cells { cells: [] }
+    assert refusal<Cells>("{\"cells\":[[1,2,3,4],[1,2,3]]}") == (26, "a list of 4 items")
+
+    let names: std.Map<str, [str; 2]> = std.Map.new()
+    names.insert("x", ["left", "a \"b\""])
+    let s = Shape { place: [1.0, 2.5, -3.0], color: .Some([10, 20, 30]), turn: [[0, -1], [1, 0]], names }
+    let written = std.json.encode(s)
+    assert written.contains("\"color\":[10,20,30],\"turn\":[[0,-1],[1,0]],\"names\":{\"x\":[\"left\",\"a \\\"b\\\"\"]}")
+    assert std.json.decode<Shape>(written)? == s
+
+    let short = std.json.decode<Shape>("{\"turn\":[[1,2],[3,4]],\"names\":{}}")?
+    assert short.place == [0.0, 1.0, 0.0] && short.color is .None
+    assert try { let _ = std.json.decode<Shape>("{\"names\":{}}")?; false } catch { e => e.field is .Some(f) && f == "turn" }
+}
+
+test "the schema of a fixed array counts its items, also when it may be null" {
+    let cells = std.json.encode(Cells.json_schema())
+    assert cells.contains("{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":4,\"maxItems\":4}}")
+    let shape = std.json.encode(Shape.json_schema())
+    assert shape.contains("\"color\":{\"type\":[\"array\",\"null\"],") && shape.contains("\"minItems\":3,\"maxItems\":3}")
+}
+
+test "a fixed array counts as one level of nesting" {
+    let deep = std.json.MAX_DEPTH - 1
+    let text = "${"[".repeat(deep)}[1,2]"
+    let at = deep
+    assert std.Json.from_json_at<[u64; 2]>(text, mut at, deep)? == [1, 2] && at == deep + 5
+    at = deep
+    assert try { let _ = std.Json.from_json_at<[u64; 2]>(text, mut at, deep + 1)?; false } catch { e => e.found is .OpenList }
+}
