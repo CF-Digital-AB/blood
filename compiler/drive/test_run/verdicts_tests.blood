@@ -1451,6 +1451,59 @@ test "verdicts: exact -Wl,/SUBSYSTEM:WINDOWS is admitted only on Windows" {
     }
 }
 
+test "verdicts: strict -Wl,/DELAYLOAD:<name>.dll is admitted only on Windows" {
+    let row = K2NativeRow { ld_flags: ["-Wl,/DELAYLOAD:SDL3.dll"] }
+    assert !k2_native_row_is_empty(row)
+    let plan = k2_native_dirs_plan(row, .Windows)?
+    assert plan.dirs.is_empty() && plan.lib_dirs.is_empty() && plan.rpath_dirs.is_empty()
+    assert (try k2_native_dirs_plan(row, .Posix)).is_err()
+
+    // Other flags around it are still read, in any order.
+    let mixed = K2NativeRow {
+        c_sources: ["host.c"], lib_dirs: ["vendor/lib"],
+        ld_flags: [
+            "-Wl,/DELAYLOAD:SDL3.dll", "-Lextra/lib", blood.drive_core.WINDOWS_GUI_SUBSYSTEM_FLAG,
+            "-Wl,/DELAYLOAD:vulkan-1.dll",
+        ],
+    }
+    let mixed_plan = k2_native_dirs_plan(mixed, .Windows)?
+    assert mixed_plan.dirs == ["."]
+    assert mixed_plan.lib_dirs == ["vendor/lib", "extra/lib"]
+    assert mixed_plan.rpath_dirs.is_empty()
+
+    for bad in [
+        "/DELAYLOAD:SDL3.dll",
+        "-Wl,/delayload:SDL3.dll",
+        "-Wl,/DELAYLOAD:",
+        "-Wl,/DELAYLOAD:SDL3",
+        "-Wl,/DELAYLOAD:../SDL3.dll",
+        "-Wl,/DELAYLOAD:SDL3.dll,/OUT:x.exe",
+        "-Wl,/DELAYLOAD:SDL3.dll,--plugin,x.so",
+        "-Wl,/DELAY:UNLOAD",
+    ] {
+        let bad_row = K2NativeRow { ld_flags: [bad.clone()] }
+        assert (try k2_native_dirs_plan(bad_row, .Windows)).is_err()
+    }
+    provide { std.os.Libc, std.sys.SystemFs } {
+        let got = k2_native_fingerprint(row)
+        if std.os.windows() {
+            let .Some(print) = got else {
+                assert false
+                return
+            }
+            // Which DLL is loaded late takes part in the key.
+            let other = K2NativeRow { ld_flags: ["-Wl,/DELAYLOAD:SDL2.dll"] }
+            let .Some(other_print) = k2_native_fingerprint(other) else {
+                assert false
+                return
+            }
+            assert print != blood.zero_hash() && print != other_print
+        } else {
+            assert got is .None
+        }
+    }
+}
+
 priv fn write_sparse_file(path: str, len: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Truncate)?
     try { std.sys.Fs.truncate(fd, len)? } catch {
