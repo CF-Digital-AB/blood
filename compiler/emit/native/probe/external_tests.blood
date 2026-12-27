@@ -333,3 +333,43 @@ test "local .S and .s bypass cache without EAGAIN, while safe local C still cach
         assert np_try_receipt(mut disk, mut memo, plan_ok, ok_src, dep_cache, ok_abs, ok_roots, ok_flags)? is .None
     }
 }
+
+test "local asm scan allows the statements of Clang's x86 headers and nothing near them" {
+    let hle = "\".byte 0xf2 ; lock ; xchg {%0, %1|%1, %0}\""
+    let safe_cases: Vec<str> = [
+        // `immintrin.h`
+        "void a1(int v, int *p) { __asm__ __volatile__(\".byte 0xf2 ; lock ; xchg {%0, %1|%1, %0}\" : \"+r\" (v), \"+m\" (*p) :: \"memory\"); }\n",
+        "void a2(int v, int *p) { __asm__ __volatile__(\".byte 0xf3 ; lock ; xchg {%0, %1|%1, %0}\"\n                       : \"+r\" (v), \"+m\" (*p) :: \"memory\"); }\n",
+        "void a3(int c, int e, int *p) { __asm__ __volatile__(\".byte 0xf2 ; lock ; cmpxchg {%2, %1|%1, %2}\"\n : \"+a\" (c), \"+m\" (*p)\n : \"r\" (e) : \"memory\"); }\n",
+        "void a4(int c, int e, int *p) { __asm__ __volatile__(\".byte 0xf3 ; lock ; cmpxchg {%2, %1|%1, %2}\"\n : \"+a\" (c), \"+m\" (*p)\n : \"r\" (e) : \"memory\"); }\n",
+        // `intrin.h`
+        "void b1(int ret, int port) { __asm__ __volatile__(\"inb %w1, %b0\" : \"=a\"(ret) : \"Nd\"(port)); }\n",
+        "void b2(int data, int port) { __asm__ __volatile__(\"outl %k0, %w1\" : : \"a\"(data), \"Nd\"(port)); }\n",
+    ]
+    for src in safe_cases {
+        let bytes = std.bytes.of_str(src)
+        assert np_scan_preprocessed_no_asm_for(bytes.view_of(), [], .AllowSafeLocal) is .None
+        assert np_scan_preprocessed_no_asm_for(bytes.view_of(), [], .Strict) is .Some(_)
+    }
+    let unsafe_cases: Vec<str> = [
+        // More text after the template, and templates that only look like it.
+        "void c1(int v, int *p) { asm($hle \"; %1\" : \"+r\"(v), \"+m\"(*p)); }\n",
+        "void c2(int v, int *p) { asm($hle\n\"x\" : \"+r\"(v), \"+m\"(*p)); }\n",
+        "void c3(int v, int *p) { asm(\"nop ;\" $hle : \"+r\"(v), \"+m\"(*p)); }\n",
+        "void c4(int v, int *p) { asm(\".byte 0xf2 ; lock ; xchg {%0, %1|%1, %0} ; %1\" : \"+r\"(v), \"+m\"(*p)); }\n",
+        "void c5(int v, int *p) { asm(\".byte 0xf2 ; %1\" : \"+r\"(v), \"+m\"(*p)); }\n",
+        "void c6(int v, int *p) { asm(\".byte 0xf2 ; .incbin %1\" : \"+r\"(v), \"+m\"(*p)); }\n",
+        "void c7(void) { asm(\".byte 0xf2\"); }\n",
+        "void c8(int v, int *p) { asm(L$hle : \"+r\"(v), \"+m\"(*p)); }\n",
+        // Operands that can print a symbol, and names that Clang 16-20 print as they are.
+        "void c9(int v, int *p) { asm($hle : \"+r\"(v) : \"s\"(p)); }\n",
+        "static int d __attribute__((weakref(\".incbin\")));\nvoid c10(int v) { asm($hle : \"+r\"(v), \"+m\"(d)); }\n",
+        "void c11(int v, int d) { asm($hle : \"+r\"(v), \"+m\"(d)); }\n#pragma clang attribute push(__attribute__((W(\".incbin\"))), apply_to=variable)\n",
+        "void c12(int port) { asm(\"inb %w1, %b0\" : : \"Nm\"(port)); }\n",
+        "void c13(int port) { asm(\"inb %w1, %b0\" : : \"Ns\"(port)); }\n",
+    ]
+    for src in unsafe_cases {
+        let bytes = std.bytes.of_str(src)
+        assert np_scan_preprocessed_no_asm_for(bytes.view_of(), [], .AllowSafeLocal) is .Some(_)
+    }
+}

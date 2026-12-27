@@ -159,14 +159,33 @@ priv fn local_asm_template_byte_ok(b: u8) -> bool {
 @derive(Copy)
 priv enum LocalAsmStrKind { Constraint, RegConstraint, MemConstraint, Clobber }
 
+/// The four hardware lock elision templates of Clang's `immintrin.h`, which `intrin.h`, SDL and
+/// miniaudio include on x86-64. `.byte` reads no file, and `%1`, the memory, is an operand in both
+/// dialects with no statement after it, as in `"stmxcsr %0"`. Compared whole, so that `.` stays
+/// excluded from [[local_asm_template_byte_ok]].
+priv const LOCAL_ASM_HLE_TEMPLATES: [[u8]; 4] = [
+    b"\".byte 0xf2 ; lock ; xchg {%0, %1|%1, %0}\"",
+    b"\".byte 0xf3 ; lock ; xchg {%0, %1|%1, %0}\"",
+    b"\".byte 0xf2 ; lock ; cmpxchg {%2, %1|%1, %2}\"",
+    b"\".byte 0xf3 ; lock ; cmpxchg {%2, %1|%1, %2}\"",
+]
+
 /// Consume concatenated plain string literals for a local `asm` template (only
 /// [[local_asm_template_byte_ok]] and `\n`/`\t`/`\r` escapes) and return the constraint policy:
 /// `.Constraint` without an unescaped `%` (paired `%%` excluded), `.MemConstraint` only for exact
 /// `"stmxcsr %0"` / `"ldmxcsr %0"` (keeping `%0` in operand position against MSVC `__identifier`
-/// dotted or empty-function-name symbols), and `.RegConstraint` otherwise.
+/// dotted or empty-function-name symbols) and [[LOCAL_ASM_HLE_TEMPLATES]], and `.RegConstraint`
+/// otherwise.
 priv fn skip_local_asm_template(bytes: [u8], mut i: u64) -> Option<LocalAsmStrKind> {
     let n = bytes.len()
     if i >= n || bytes[i] != '"' { return .None }
+    for hle in LOCAL_ASM_HLE_TEMPLATES {
+        let .Some(after) = np_match_bytes_at(bytes, i, hle) else { continue }
+        i = after
+        // Another string would continue the template.
+        if !skip_local_asm_ws(bytes, mut i) || (i < n && bytes[i] == '"') { return .None }
+        return .Some(.MemConstraint)
+    }
     let start = i
     let end = i
     let prev_pct = false
@@ -202,14 +221,15 @@ priv fn skip_local_asm_template(bytes: [u8], mut i: u64) -> Option<LocalAsmStrKi
 }
 
 /// Closed, target-safe constraint bytes for templates with an unescaped `%`: modifiers, `,`,
-/// matching digits, register-only letters, and numeric-only `n`. `.MemConstraint` adds `m`, still
-/// guarded against `weakref` and `#pragma clang attribute` (LLVM 16-20 `MCSymbol::print` omits `\`
-/// escaping inside quoted symbol names).
+/// matching digits, register-only letters, and numeric-only `n` and `N` (x86 port numbers, as in
+/// `"Nd"` of Clang's `intrin.h`). `.MemConstraint` adds `m`, still guarded against `weakref` and
+/// `#pragma clang attribute` (LLVM 16-20 `MCSymbol::print` omits `\` escaping inside quoted symbol
+/// names).
 priv fn local_asm_subst_constraint_byte_ok(b: u8) -> bool {
     np_is_c_digit(b)
         || b == '=' || b == '+' || b == '&' || b == '%' || b == ','
         || b == 'r' || b == 'q' || b == 'a' || b == 'b' || b == 'c' || b == 'd' || b == 'D'
-        || b == 'x' || b == 'v' || b == 'w' || b == 'n'
+        || b == 'x' || b == 'v' || b == 'w' || b == 'n' || b == 'N'
 }
 
 /// Consume one or more concatenated plain, escape-free constraint or clobber string literals,
