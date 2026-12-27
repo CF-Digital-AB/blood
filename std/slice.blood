@@ -2460,6 +2460,22 @@ pub fn std.slice.for_each<T: ?Discard>(s: [T], f: |T| -> ()) {
     }
 }
 
+/// Whether any item equals `x`. Looks at 16 items at a time, so the compiler can compare plain ones
+/// side by side.
+@inline
+pub fn std.slice.contains<T: std.Eq + ?Discard>(xs: [T], x: T) -> bool {
+    let blocks: u64 = xs.len / 16
+    for blk in 0..blocks {
+        let base: u64 = blk * 16
+        let chunk: [T] = xs[base..base + 16]
+        let hit: u8 = 0
+        for k in 0..16 { hit = hit | (if std.Eq.eq(chunk[k], x) { 1u8 } else { 0u8 }) }
+        if hit != 0 { return true }
+    }
+    for i in blocks * 16..xs.len { if std.Eq.eq(xs[i], x) { return true } }
+    false
+}
+
 /// The index of the first item that passes `pred`, if any. Stops at the first match.
 pub fn std.slice.find_index<T: ?Discard>(s: [T], pred: |T| -> bool) -> Option<u64> {
     for i in 0..s.len {

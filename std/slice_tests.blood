@@ -1681,6 +1681,26 @@ test "slice helpers work directly on linear structs and Atomics" {
     Vec.drain_with<std.sync.Atomic<u64>>(move av, { move x: std.sync.Atomic<u64> => let _ = x.into_inner() })
 }
 
+test "contains finds an equal item in a slice, an array and a Vec of any length" {
+    for n in [0u64, 1, 15, 16, 17, 31, 32, 33, 48, 50] {
+        let v: Vec<u64> = [i * 7 + 3 for i in 0..n]
+        for i in 0..n { assert v.view_of().contains(i * 7 + 3) && v.contains(i * 7 + 3) }
+        assert !v.view_of().contains(4) && !v.contains(4) && !v.view_of().contains(n * 7 + 3)
+        assert n == 0 || !v[1..n].contains(3)
+    }
+    let names: [str; 3] = ["ash", "birch", ""]
+    assert names.contains("birch") && names.contains("") && !names.contains("bir")
+    let bytes: [u8] = "abc"
+    assert bytes.contains('c') && !bytes.contains('d')
+    let va = lin_vec(10, 20, 30, 40)
+    let vb = lin_vec(40, 50, 60, 70)
+    assert va.view_of().contains(vb[0]) && !va.view_of().contains(vb[1])
+    let left = 0u64
+    Vec.drain_with<LinTok>(move va, { move tok: LinTok => left += lin_drop(move tok) })
+    Vec.drain_with<LinTok>(move vb, { move tok: LinTok => left += lin_drop(move tok) })
+    assert left == 320
+}
+
 // ── Stable sorting ───────────────────────────────────────────────────────────────────────────────
 
 test "stable sort preserves order and ties on fixed small and medium slices" {
