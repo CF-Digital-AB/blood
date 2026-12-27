@@ -3348,6 +3348,24 @@ test "fault_source_location extracts resolved spans, store anchors, and returns 
         == Option.Some(FaultLocation { path: "ord.blood", line: 0u64, col: 0u64 })
 }
 
+priv fn rt_unsigned(bits: u8) -> blood.DiagArg {
+    .Ty { ty: blood.TyTree { types: blood.Types { nodes: [.Int { signed: false, bits }] }, root: blood.Ordinal.of(0) } }
+}
+
+test "a mismatch over a range variable names the range as written, in loops and comprehensions" {
+    let d = blood.Diag { code: .TypeMismatch, site: .Whole, args: [rt_unsigned(32), rt_unsigned(64)] }
+    let names = blood.drive_core.slot_names_of(.None)
+    for (src, at, range) in [
+        ("fn f(base: u32) -> u32 { for k in 1..=4 { return base + k }; 0 }\n", "base + k", "1..=4"),
+        ("fn f(base: u32) -> Vec<u32> { [base + k for k in 0..3] }\n", "base + k", "0..3"),
+        ("fn f(base: u32) -> Vec<u32> { [base for k in 0..3 if base < k] }\n", "base < k", "0..3"),
+    ] {
+        let (lo, hi) = rt_coalesce_span(src, at)
+        let hint = diag_hint_resolved(d, names, .Some(resolved_span_at("src/a.blood", src, lo, hi)))
+        assert hint == "`k` is `u64` because `$range` says no type; write `$range${"u32"}` to count in `u32`"
+    }
+}
+
 priv fn rt_u64_bool_mismatch(lo: u64, hi: u64) -> blood.Diag {
     let u64_ty = blood.DiagArg.Ty {
         ty: blood.TyTree { types: blood.Types { nodes: [blood.TyNode.Int { signed: false, bits: 64 }] }, root: blood.Ordinal.of(0) },

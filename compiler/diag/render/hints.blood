@@ -704,6 +704,107 @@ priv fn coalesce_precedence_hint(d: blood.Diag, resolved: Option<ResolvedSpan>) 
     ""
 }
 
+/// The integer type that a mismatch pairs with `u64`, in either order: `base + k` expects the type
+/// of `base`, and `k + base` that of `k`.
+priv fn int_beside_u64(d: blood.Diag) -> Option<str> {
+    if !(d.code is .TypeMismatch) || d.args.len() != 2 { return .None }
+    let names: Vec<str> = []
+    for arg in d.args {
+        let .Ty(ty) = arg else { return .None }
+        let idx = blood.Ordinal.index(blood.ty_strip_view(ty.types, ty.root))
+        if idx >= ty.types.nodes.len() { return .None }
+        let .Int { signed, bits } = ty.types.nodes[idx] else { return .None }
+        names.push(if signed { "i$bits" } else { "u$bits" })
+    }
+    if names[0] == names[1] { .None }
+    else if names[1] == "u64" { .Some(names[0].clone()) }
+    else if names[0] == "u64" { .Some(names[1].clone()) }
+    else { .None }
+}
+
+/// Whether `written` is a whole number without a type that `ty` can hold.
+priv fn bare_int_fits(written: str, ty: str) -> bool {
+    if written.len == 0u64 || written.byte(0) < '0' || written.byte(0) > '9' { return false }
+    let at = blood.TextSpan { lo: 0u32, hi: 0u32 }
+    try {
+        blood.resolve.number_literal(written, at)? is .Int && !(blood.resolve.number_literal("$written$ty", at)? is .Int)
+    } catch {
+        blood.Rejected => false
+        blood.Unsupported => false
+    }
+}
+
+priv fn span_in_any(at: blood.TextSpan, spans: [blood.TextSpan]) -> bool {
+    spans.any({ s => s.lo <= at.lo && at.hi <= s.hi })
+}
+
+/// The advice for `name` at byte `pos`, when a `for` or a comprehension over two bare numbers binds
+/// it there. Silent when something inside binds the name again, and when it picks an item
+/// (`xs[k]`), which needs the `u64`.
+priv fn range_variable_hint(surf: blood.Surface, source: str, name: str, pos: u64, ty: str) -> str {
+    for e in surf.exprs {
+        let (pat, written, start, end, scope) = match e.kind {
+            .For { pat, ty: written, start, end, body, .. } => {
+                let scope: Vec<blood.SurfaceExprId> = [body]
+                (pat, written, start, end, scope)
+            }
+            .Comprehension { item, pat, ty: written, source: start, end, filter } => {
+                let scope: Vec<blood.SurfaceExprId> = [item]
+                if filter is .Some(f) { scope.push(f) }
+                (pat, written, start, end, scope)
+            }
+            _ => continue
+        }
+        let .Some(end) = end else { continue }
+        if written is .Some || !(surf.pats[pat.index()].kind is .Name { path } && path == name) { continue }
+        let spans = [surf.exprs[id.index()].span for id in scope]
+        if !spans.any({ s => s.lo.to_u64() <= pos && pos < s.hi.to_u64() }) { continue }
+        let taken = surf.pats.any({ p => p.kind is .Name { path } && path == name && span_in_any(p.span, spans) })
+            || surf.exprs.any({ x => span_in_any(x.span, spans) && match x.kind {
+                .Let { name: other, .. } => other == name
+                .Closure { params, .. } => params.any({ p => p.name == name })
+                .Index { index, .. } => surf.exprs[index.index()].kind is .Path { name: other } && other == name
+                _ => false
+            } })
+        if taken { continue }
+        let (a, b) = (surf.exprs[start.index()].span, surf.exprs[end.index()].span)
+        let (first, last) = (span_text(source, a.lo.to_u64(), a.hi.to_u64()), span_text(source, b.lo.to_u64(), b.hi.to_u64()))
+        if !bare_int_fits(first, ty) || !bare_int_fits(last, ty) { continue }
+        let range = span_text(source, a.lo.to_u64(), b.hi.to_u64())
+        return "`$name` is `u64` because `$range` says no type; write `$range$ty` to count in `$ty`"
+    }
+    ""
+}
+
+/// A range of two bare numbers counts in `u64`, whatever its variable meets later, so `base + k`
+/// with a `u32` is refused. When `resolved` points at such a variable, alone or in arithmetic, say
+/// how to give the range the other type.
+priv fn range_type_hint(d: blood.Diag, resolved: Option<ResolvedSpan>) -> str {
+    let .Some(ty) = int_beside_u64(d) else { return "" }
+    let .Some(res) = resolved else { return "" }
+    let (lo, hi) = blood.drive_core.clamp_span(res.source, res.span.start, res.span.end)
+    if lo >= hi || hi > res.source.len { return "" }
+    let (tlo, thi) = trim_trivia_bounds(res.source, lo, hi)
+    let .Some(surf) = parse_surface_for_path(res.span.path, res.source) else { return "" }
+    let work: Vec<blood.SurfaceExprId> = []
+    for i in 0..surf.exprs.len() {
+        let at = surf.exprs[i].span
+        if at.lo.to_u64() == tlo && at.hi.to_u64() == thi { work.push(blood.SurfaceExprId.of(i)) }
+    }
+    while work.try_pop() is .Some(id) {
+        let e = surf.exprs[id.index()]
+        match e.kind {
+            .Binary { lhs, rhs, .. } => { work.push(rhs); work.push(lhs) }
+            .Path { name } => {
+                let hint = range_variable_hint(surf, res.source, name, e.span.lo.to_u64(), ty)
+                if hint != "" { return hint }
+            }
+            _ => ()
+        }
+    }
+    ""
+}
+
 /// Bare `$name` interpolation stops before `.`, so `"$s.lines"` fails `std.Show` for `s` instead
 /// of reading `s.lines`. When `resolved` points at a bare `$ident` immediately followed by named
 /// `.member` segments (and not a `.method(` call or `.field[` index), suggest wrapping the access
@@ -736,7 +837,9 @@ priv fn diag_hint_resolved(d: blood.Diag, names: blood.drive_core.SlotNames, res
     let interp = interp_field_access_hint(d, names, resolved)
     if interp != "" { return interp }
     let precedence = coalesce_precedence_hint(d, resolved)
-    if precedence != "" { precedence } else { diag_hint(d, names) }
+    if precedence != "" { return precedence }
+    let range = range_type_hint(d, resolved)
+    if range != "" { range } else { diag_hint(d, names) }
 }
 
 priv fn fault_hint_resolved(why: blood.drive.Why, names: blood.drive_core.SlotNames, resolved: Option<ResolvedSpan>) -> str {

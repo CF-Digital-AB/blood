@@ -149,3 +149,51 @@ fn entry() -> u64 { let x = 4u64; let v: view u64 = x
 """
     assert diverging_run(std_files, trap_view, .Code) == "trap"
 }
+
+/// What a mismatch in `body_fn` is answered with, as the reader of the refusal sees it.
+priv fn for_mismatch_fix(body_fn: str) -> str needs { std.test.Asserts } fails { blood.Rejected, blood.Unsupported } {
+    let src = "namespace t;\n$body_fn\n"
+    let tree = blood.parse(src)?
+    let names = blood.Names { bindings: Map.new(), by_hash: Map.new(), prelude: blood.resolve.std_prelude() }
+    let rows = blood.resolve.resolve_items(tree, [0u32], names)?
+    try {
+        let _ = check_draft(rows[0].draft, blood.Sigs.empty())?
+        "accepted"
+    } catch {
+        blood.Rejected { diags } => {
+            assert diags.len() == 1 && diags[0].code is .TypeMismatch
+            let fault = blood.drive_core.Fault.rejected(blood.drive_core.Stage.Check, "t.f", diags.clone())
+            let ctx = blood.diag.DiagSpanContext.Presented { path: "src/t.blood", source: src, presented: rows[0].clone() }
+            blood.diag.hydrate_fault_with_peers(fault, .Some(ctx), Map.new(), 0u32).fix ?? ""
+        }
+        _ => ?
+    }
+}
+
+test "a mismatch over the variable of `for k in 0..3` says how to give the range another type" {
+    for (src, range, ty) in [
+        ("fn f(base: u32) -> u32 { let s = 0u32; for k in 0..3 { s = base + k }; s }", "0..3", "u32"),
+        ("fn f(base: u32) -> u32 { let s = 0u32; for k in 0..3 { s = k + base }; s }", "0..3", "u32"),
+        ("fn f(base: i32) -> i32 { let s = 0i32; for k in 1..0x10 { s = base * (k + 1) }; s }", "1..0x10", "i32"),
+        ("fn f() -> u8 { let s = 0u8; for k in 0..255 { s += k }; s }", "0..255", "u8"),
+        ("fn f() -> u32 { for k in 0..3 { let j: u32 = k; let _ = j }; 0 }", "0..3", "u32"),
+        ("fn f() -> u32 { for k in 0..9 { for k in 0..3 { return k } }; 0 }", "0..3", "u32"),
+    ] {
+        let want = "`k` is `u64` because `$range` says no type; write `$range$ty` to count in `$ty`"
+        assert for_mismatch_fix(src)?.contains(want)
+        assert for_mismatch_fix(src.replace("$range {", "$range$ty {"))? == "accepted"
+    }
+    for src in [
+        "fn f(n: u64) -> u32 { for k in 0..n { return k }; 0 }",
+        "fn f() -> u32 { for k: u64 in 0..3 { return k }; 0 }",
+        "fn f() -> u32 { for k in 0u64..3 { return k }; 0 }",
+        "fn f() -> u8 { for k in 0..300 { return k }; 0 }",
+        "fn f(b: u64) -> u32 { for k in 0..3 { let k = b; return k }; 0 }",
+        "fn f(b: u64) -> u32 { for k in 0..3 { let _ = k }; b }",
+        "fn f(xs: [u32]) -> u32 { let s = 0u32; for k in 0..3 { s = xs[k] + k }; s }",
+        "fn f(b: f32) -> f32 { let s = 0.0f32; for k in 0..3 { s = b * k }; s }",
+    ] {
+        let fix = for_mismatch_fix(src)?
+        assert fix != "accepted" && !fix.contains("says no type")
+    }
+}
