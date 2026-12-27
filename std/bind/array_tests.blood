@@ -1,0 +1,102 @@
+/// Tests for fixed arrays in `std/bind/arrays.blood`: their bytes, every length, records and enums that
+/// hold them, damaged messages, and what the deriver pays for them or refuses.
+namespace bind.arrays
+
+@derive(bind.Pack, std.Eq)
+priv struct Box3 {
+    priv color: [f32; 4],
+    priv corners: Vec<[f32; 3]>,
+    priv turn: [[i64; 2]; 2],
+    priv names: Option<[str; 2]>,
+    priv pairs: [(u8, bool); 3],
+}
+
+@derive(Copy, bind.Pack, std.Eq)
+priv enum Move {
+    Stay
+    To { at: [i32; 3] }
+}
+
+priv fn box_fixture() -> Box3 {
+    Box3 {
+        color: [1.0, 0.5, 0.25, -0.0],
+        corners: [[0.0, 1.0, 2.0], [-1.5, 3.25, 1000000.0]],
+        turn: [[0, -1], [1, 300]],
+        names: .Some(["left", ""]),
+        pairs: [(1, true), (2, false), (255, true)],
+    }
+}
+
+priv fn packed<T: bind.Pack>(x: T) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    bind.Pack.pack(x, mut bytes.items)
+    bytes
+}
+
+/// `T` read back from all of `raw`, with no bytes left over and every record closed.
+priv fn unpacked<T: bind.Pack>(raw: [u8]) -> T fails { Malformed } {
+    let r: bind.Reader = bind.reader(raw) ?? fail Malformed { at: 0 }
+    let x: T = bind.Pack.unpack(raw, mut r)?
+    bind.finished(raw, r)?
+    if r.depth != 0 { fail Malformed { at: r.at } }
+    x
+}
+
+/// `T`, an array of `n` numbers, is exactly `n` bytes for `1..=n`, and comes back from them only.
+priv fn exactly<T: bind.Pack>(n: u8) -> bool fails { Malformed } {
+    let raw: Vec<u8> = [i for i in 1..n + 1]
+    let one_more: Vec<u8> = [i for i in 1..n + 2]
+    let back: T = unpacked<T>(raw)?
+    let short = try { let _ = unpacked<T>(raw[0..raw.len() - 1])?; false } catch { e => e.at == raw.len() - 1 }
+    let long = try { let _ = unpacked<T>(one_more)?; false } catch { e => e.at == raw.len() }
+    packed(back) == raw && short && long
+}
+
+test "every length from 1 to 16 packs as its items back to back" {
+    assert exactly<[u64; 1]>(1)? && exactly<[u64; 2]>(2)? && exactly<[u64; 3]>(3)? && exactly<[u64; 4]>(4)?
+    assert exactly<[u64; 5]>(5)? && exactly<[u64; 6]>(6)? && exactly<[u64; 7]>(7)? && exactly<[u64; 8]>(8)?
+    assert exactly<[u64; 9]>(9)? && exactly<[u64; 10]>(10)? && exactly<[u64; 11]>(11)? && exactly<[u64; 12]>(12)?
+    assert exactly<[u64; 13]>(13)? && exactly<[u64; 14]>(14)? && exactly<[u64; 15]>(15)? && exactly<[u64; 16]>(16)?
+    let floats: [f32; 2] = [1.0, -2.0]
+    assert packed(floats) == [0, 0, 128, 63, 0, 0, 0, 192]
+    let words: [str; 2] = ["ab", ""]
+    assert packed(words) == [2, 97, 98, 0]
+    let lists: Vec<[u64; 2]> = [[1, 300], [3, 4]]
+    assert packed(lists) == [2, 1, 172, 2, 3, 4]
+}
+
+test "derived records and enums hold fixed arrays, alone and inside other containers" {
+    let x = box_fixture()
+    let raw = packed(x)
+    assert unpacked<Box3>(raw)? == x && packed(unpacked<Box3>(raw)?) == raw
+    let to = Move.To { at: [-1, 0, 64] }
+    assert packed(to) == [1, 1, 0, 128, 1]
+    assert unpacked<Move>([1, 1, 0, 128, 1])? == to && unpacked<Move>([0])? == Move.Stay
+}
+
+test "a record with fixed arrays is refused when it is cut short, too long, or has a bad item" {
+    let raw = packed(box_fixture())
+    for n in 0..raw.len() {
+        assert try { let _ = unpacked<Box3>(raw[0..n])?; false } catch { e => e.at <= n }
+    }
+    raw.push(0)
+    assert try { let _ = unpacked<Box3>(raw)?; false } catch { e => e.at == raw.len() - 1 }
+    assert try { let _ = unpacked<[bool; 3]>([1, 2, 0])?; false } catch { e => e.at == 1 }
+}
+
+/// What the deriver pays for a record with one field of type `types[0]`, or why it refuses it.
+priv fn cost(types: Vec<std.meta.TyNode>) -> std.Result<u64, str> {
+    let s = bind.tuples.probe_tuple(types)
+    try { .Ok(bind.derive.field_cost(s, bind.tuples.probe_fields(s), "", [])?) } catch { e => .Err(e.reason.clone()) }
+}
+
+test "an array costs as much as all its items, and one with no impl is refused" {
+    let item = std.meta.Ty { id: 1 }
+    assert cost([.Array { len: 4, elem: item }, .Bool]) is .Ok(5)
+    assert cost([.Array { len: 16, elem: item }, .Str]) is .Ok(65)
+    assert cost([.Array { len: 3, elem: item }, .Array { len: 2, elem: std.meta.Ty { id: 2 } }, .Bool]) is .Ok(7)
+    for len in [0u32, 17] {
+        assert cost([.Array { len, elem: item }, .Bool]) is .Err(why) && why.contains("a fixed array of 1 to 16")
+    }
+    assert cost([.Array { len: 2, elem: item }, .Unit]) is .Err(why) && why.contains("no `()` impl")
+}

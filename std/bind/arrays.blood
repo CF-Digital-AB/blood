@@ -1,0 +1,189 @@
+namespace bind
+
+/// Fixed arrays of 1 to 16 items. Like a tuple, `[T; N]` is its items in order, with no length and no
+/// frame of its own: the type says how many there are, and `bind.derive.ty_cost_in` pays for them all.
+///
+/// An `impl` cannot be generic over a length, so each has its own. Keep the lengths in step with
+/// `bind.derive.MAX_ARRAY_ITEMS`. A longer array is a `Vec`, or a record of shorter ones.
+priv fn pack_items<T: Pack>(xs: [T], mut out: buf<u8>) {
+    for i in 0..xs.len() { Pack.pack(xs[i], mut out) }
+}
+
+impl<T: Pack> Pack for [T; 1] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 2] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 3] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 4] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 5] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 6] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 7] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 8] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 9] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 10] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 11] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 12] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 13] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 14] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 15] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}
+
+impl<T: Pack> Pack for [T; 16] {
+    fn pack(x: Self, mut out: buf<u8>) { pack_items(x, mut out) }
+    fn unpack(bytes: [u8], mut r: Reader) -> Self fails { Malformed } {
+        [
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?, Pack.unpack(bytes, mut r)?,
+            Pack.unpack(bytes, mut r)?,
+        ]
+    }
+}

@@ -400,7 +400,7 @@ test "Pack round-trips a refined field and refuses a value that breaks its rule,
     assert at == 1
 }
 
-test "a Pack list of a slice or an array is refused, not left to the generated impl" {
+test "a Pack list of a slice or an array of 32 is refused, not left to the generated impl" {
     let slice = probe_schema([std.meta.TyNode.Buf { elem: std.meta.Ty { id: 1 } }, std.meta.TyNode.Slice { elem: std.meta.Ty { id: 2 } }, std.meta.TyNode.Scalar { kind: std.meta.Scalar.U8 }], Option.None)
     let got: Option<str> = try { bind.derive.field_cost(slice, probe_fields(slice), "", [])?; Option.None } catch { std.meta.Refused { field, reason } => Option.Some("${field}: ${reason}") }
     assert got is Option.Some(value) && value.starts_with("bad: `Pack` has no impl for this type")

@@ -347,6 +347,9 @@ priv fn field_cost_in(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<s
     cost
 }
 
+/// The longest fixed array with a `Pack` impl (`std/bind/arrays.blood`).
+priv const MAX_ARRAY_ITEMS: u32 = 16
+
 priv fn add_cost(a: u64, b: u64, field: str) -> u64 fails { std.meta.Refused } {
     if b > std.u64.MAX - a { fail std.meta.Refused { field: field.clone(), reason: "a Pack record nests too deep: its inline cost does not fit a `u64`" } }
     a + b
@@ -383,8 +386,14 @@ priv fn ty_cost_in(mut b: std.meta.Builder, s: std.meta.Schema, ty: std.meta.Ty,
             for i in 0..items.len() { sum = add_cost(sum, ty_cost_in(mut b, s, items[i], field, mut seen, false, mut cx)?, field)? }
             sum
         },
+        std.meta.TyNode.Array { len, elem } if len >= 1 && len <= MAX_ARRAY_ITEMS => {
+            let item = ty_cost_in(mut b, s, elem, field, mut seen, false, mut cx)?
+            let sum: u64 = 0
+            for _ in 0..len { sum = add_cost(sum, item, field)? }
+            sum
+        },
         std.meta.TyNode.Unit => fail std.meta.Refused { field: field.clone(), reason: "Pack has no `()` impl; use an empty struct" },
-        _ => fail std.meta.Refused { field: field.clone(), reason: "`Pack` has no impl for this type; a field or an export parameter is a scalar, `str`, `Vec`, `Option`, `Result`, `Map`, `Set`, a tuple of two or three of these, or a record that derives `bind.Pack`" },
+        _ => fail std.meta.Refused { field: field.clone(), reason: "`Pack` has no impl for this type; a field or an export parameter is a scalar, `str`, `Vec`, `Option`, `Result`, `Map`, `Set`, a tuple of two or three of these, a fixed array of 1 to 16 of them, or a record that derives `bind.Pack`" },
     }
     if cx.cycle_depth > seen_mark && !allow_refined_wire { cx.ty_memo.insert(ty.id, res) }
     res
