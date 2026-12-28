@@ -20,6 +20,17 @@ test "a use after a partial move names the field that was moved" {
     assert c.move_expr is Option.Some(at) && at == 7u32
 }
 
+test "an unknown name says that it is not bound, with or without a suggestion" {
+    let at = blood.Site.Expr { id: 1u32 }
+    let bare = blood.Diag { code: .UnboundName, site: at, args: [.Word { text: "speeed" }] }
+    assert ws_message(bare) == "rejected unbound_name: speeed is not bound; check the spelling, or write its full path"
+    let near = "speeed is not bound; did you mean speed?"
+    let hinted = blood.Diag { code: .UnboundName, site: at, args: [.Word { text: "speeed" }, .Word { text: near.clone() }] }
+    assert ws_message(hinted) == "rejected unbound_name: $near"
+    let index = blood.Diag { code: .UnboundName, site: at, args: [.Num { n: 3 }] }
+    assert !ws_message(index).contains("is not bound")
+}
+
 priv fn ws_message_pres(move d: blood.Diag, pres: blood.Presentation) -> str {
     diag_row_message(diag_row(blood.drive.Why.Rejected { diags: [d] }, slot_names_of(Option<blood.Presentation>.Some(pres.clone()))))
 }

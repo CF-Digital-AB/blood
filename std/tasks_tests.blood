@@ -943,11 +943,11 @@ test "external packages can map and cancel but cannot name task internals or tes
             assert !(rejected.status is .Code(0))
             let why = "${rejected.stdout}${rejected.stderr}"
             for name in types {
-                assert why.contains("unbound_name: std.$ns.$name (client/bad.blood)")
+                assert why.contains("unbound_name: std.$ns.$name is not bound")
                 assert why.contains("fn raw_$name(")
             }
             for (name, _) in calls {
-                assert why.contains("unbound_name: std.$ns.$name (client/bad.blood)")
+                assert why.contains("unbound_name: std.$ns.$name is not bound")
                 assert why.contains("fn raw_$name(")
             }
         }
