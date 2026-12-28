@@ -501,3 +501,40 @@ test "get_view and char_indices perform zero heap allocations on long strings, v
     assert ok && count == 16u64 && sub_count == 4u64
     assert s.len() == 40u64 && s.starts_with(chunk) && s.ends_with(chunk)
 }
+
+@derive(Copy, std.Eq, std.Ord, std.Hash)
+priv struct CharKey { c: std.text.Char, n: u64 }
+
+test "a Char is a key in a Set, a Map and an ordered map, and a field of a derived key" {
+    let seen: Set<std.text.Char> = Set.new()
+    let counts: Map<std.text.Char, u64> = Map.new()
+    let ordered: std.BTreeMap<std.text.Char, u64> = std.BTreeMap.new()
+    let keys: Set<CharKey> = Set.new()
+    for (i, c) in "bäå😀bä".char_indices() {
+        let _ = seen.insert(c)
+        let _ = counts.insert(c, (counts.get(c) ?? 0) + 1)
+        let _ = ordered.insert(c, i)
+        let _ = keys.insert(CharKey { c, n: 0 })
+    }
+    assert seen.len() == 4 && counts.len() == 4 && keys.len() == 4
+    assert seen.contains(std.text.Char(228)) && !seen.contains(std.text.Char(97))
+    assert counts.get(std.text.Char(98))? == 2 && counts.get(std.text.Char(128512))? == 1
+    let order: Vec<u64> = []
+    for (c, _) in ordered.entries_cloned() { order.push(c.to_u64()) }
+    assert order == [98, 228, 229, 128512]
+}
+
+priv fn same_key<T: std.Eq + std.Ord + std.Hash>(a: T, b: T) -> bool {
+    std.Eq.eq(a, b) && std.Ord.cmp(a, b) is .Equal && std.Hash.hash(a) == std.Hash.hash(b)
+}
+
+test "Chars compare, order and hash as their code points" {
+    let pairs: [(u32, u32); 5] = [(0, 0), (97, 98), (228, 97), (55295, 57344), (1114111, 65533)]
+    for (x, y) in pairs {
+        let c: std.text.Char = std.text.Char(x)
+        let d: std.text.Char = std.text.Char(y)
+        assert same_key(c, c) && same_key(c, d) == (x == y)
+        assert std.Ord.cmp(c, d) == std.Ord.cmp(x, y)
+        assert std.Hash.hash(c) == std.Hash.hash(x)
+    }
+}
