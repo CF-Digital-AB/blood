@@ -4180,6 +4180,42 @@ test "b131: pkg_table allow_ffi_deps is sorted, deduped, direct-only, and exclud
     }
 }
 
+test "pkg_table names every Dep that keeps FFI from a local package" {
+    provide { std.os.Libc } {
+        let d = mem_files()
+        pkg_test_put(mut d, "ws/workspace.blood", r#"Workspace { members: ["app", "tool", "mid", "wrap", "native", "plain", "alone"] }"#)?
+        pkg_test_put(mut d, "ws/app/package.blood", r#"Package { name: "app", entry: "app.main", deps: [Dep { name: "mid", allow_ffi: true }, Dep { name: "native", allow_ffi: true }] }"#)?
+        pkg_test_put(mut d, "ws/app/main.blood", "namespace app; pub fn main() {}\n")?
+        pkg_test_put(mut d, "ws/tool/package.blood", r#"Package { name: "tool", entry: "tool.main", deps: [Dep { name: "wrap" }, Dep { name: "plain" }] }"#)?
+        pkg_test_put(mut d, "ws/tool/main.blood", "namespace tool; pub fn main() {}\n")?
+        pkg_test_put(mut d, "ws/mid/package.blood", r#"Package { name: "mid", deps: [Dep { name: "wrap" }] }"#)?
+        pkg_test_put(mut d, "ws/mid/lib.blood", "namespace mid; pub fn m() -> u64 { 1 }\n")?
+        pkg_test_put(mut d, "ws/wrap/package.blood", r#"Package { name: "wrap", deps: [Dep { name: "native", allow_ffi: true }] }"#)?
+        pkg_test_put(mut d, "ws/wrap/lib.blood", "namespace wrap; pub fn w() -> u64 { 1 }\n")?
+        pkg_test_put(mut d, "ws/native/package.blood", r#"Package { name: "native", ffi: Ffi { symbols: ["n_*"] } }"#)?
+        pkg_test_put(mut d, "ws/native/lib.blood", "namespace native; pub fn n() -> u64 { 1 }\n")?
+        pkg_test_put(mut d, "ws/plain/package.blood", r#"Package { name: "plain" }"#)?
+        pkg_test_put(mut d, "ws/plain/lib.blood", "namespace plain; pub fn p() -> u64 { 1 }\n")?
+        pkg_test_put(mut d, "ws/alone/package.blood", r#"Package { name: "alone", deps: [Dep { name: "native", allow_ffi: true }] }"#)?
+        pkg_test_put(mut d, "ws/alone/lib.blood", "namespace alone; pub fn a() -> u64 { 1 }\n")?
+
+        let prog = pkg_discover_for(mut d, "ws", LoadPurpose.Test)?
+        // Both ways to `wrap` are closed: straight from `tool`, and through `mid` from `app`.
+        assert pm_find_pkg(prog, "wrap")?.ffi_blocked == ["`Dep { name: \"wrap\" }` in `mid/package.blood`", "`Dep { name: \"wrap\" }` in `tool/package.blood`"]
+        // A package that asks for no FFI, one that has it, and one that is its own root have nothing to say.
+        for name in ["app", "tool", "mid", "native", "plain", "alone"] {
+            assert pm_find_pkg(prog, name)?.ffi_blocked.len() == 0
+        }
+        let ordinary = pkg_discover_for(mut d, "ws", LoadPurpose.Ordinary)?
+        assert pm_find_pkg(ordinary, "wrap")? == pm_find_pkg(prog, "wrap")?
+
+        // One open way is enough.
+        pkg_test_put(mut d, "ws/mid/package.blood", r#"Package { name: "mid", deps: [Dep { name: "wrap", allow_ffi: true }] }"#)?
+        let open = pkg_discover_for(mut d, "ws", LoadPurpose.Test)?
+        assert pm_find_pkg(open, "wrap")?.ffi_blocked.len() == 0 && pm_find_pkg(open, "wrap")?.allow_ffi_deps.len() == 1
+    }
+}
+
 test "b131: root Grant keeps transitive native allow_ffi for linking without adding it to allow_ffi_deps" {
     provide { std.os.Libc, std.sys.SystemEnv } {
         let root = std.os.temp_dir("/tmp", "b2-pkg-b131-grant")?

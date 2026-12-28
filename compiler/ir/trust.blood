@@ -64,6 +64,8 @@ pub fn PackageId.unowned(path: str) -> PackageId {
 /// `deps`, the sorted, deduplicated direct ordinary dependency names (matching `DefName.pkg`);
 /// and `test_deps`, for local packages (`!is_external`), the sorted, deduplicated direct
 /// `test_deps` names, populated identically under `Ordinary` and `Test` (empty for external packages).
+/// `ffi_blocked` names each local `Dep` without `allow_ffi: true` that keeps a package which asks
+/// for FFI out of every program root's ordinary FFI walk, for the refusal that follows from it.
 @derive(Eq, bind.Pack)
 pub struct PkgMeta {
     id: PackageId
@@ -79,6 +81,7 @@ pub struct PkgMeta {
     allow_ffi_deps: Vec<PackageId> = []
     deps: Vec<str> = []
     test_deps: Vec<str> = []
+    ffi_blocked: Vec<str> = []
 }
 
 /// Whether `path` has no NUL, no backslash, and no `..` segment: a tree check must never be

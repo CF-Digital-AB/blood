@@ -1656,6 +1656,17 @@ test "typed service refusal: every variant renders its own message and exact act
     let caps_more = blood.ServiceRefusal.PackageCaps { layer: "app.L", missing: clock | blood.Cap.Net.bit(), own: clock, is_test: false, external: false, test_caps: 0u32 }
     assert blood.service_refusal_message(caps_more).contains("(and other layers in this `provide`)")
 
+    // A `Dep` on the way that does not allow FFI is the cause, so the missing capability is not named.
+    let dep = "`Dep { name: \"accounts\" }` in `tool/package.blood`"
+    let caps_dep = blood.ServiceRefusal.PackageCaps { layer: "network.C", missing: ffi, own: ffi, is_test: true, external: false, test_caps: 0, ffi_blocked: [dep.clone()] }
+    assert blood.service_refusal_message(caps_dep) == "cannot provide `network.C`: $dep lacks `allow_ffi: true`"
+    assert blood.service_refusal_hint(caps_dep).starts_with("add `allow_ffi: true` to that `Dep`") && !blood.service_refusal_hint(caps_dep).contains("Also")
+    let caps_dep_fs = blood.ServiceRefusal.PackageCaps { layer: "network.C", missing: ffi_fs, own: ffi_fs, is_test: false, external: false, test_caps: 0, ffi_blocked: [dep.clone(), "`Dep { name: \"b\" }` in `package.blood`"] }
+    assert blood.service_refusal_message(caps_dep_fs).contains("does not declare capability `.Fs`, and $dep and `Dep { name: \"b\" }` in `package.blood` lack `allow_ffi: true`")
+    assert blood.service_refusal_hint(caps_dep_fs).contains("to those `Dep`s") && blood.service_refusal_hint(caps_dep_fs).contains("Also add") && !blood.service_refusal_hint(caps_dep_fs).contains("ffi: .Some")
+    let caps_no_ffi = blood.ServiceRefusal.PackageCaps { layer: "app.L", missing: clock, own: clock, is_test: false, external: false, test_caps: 0, ffi_blocked: [dep] }
+    assert !blood.service_refusal_message(caps_no_ffi).contains("allow_ffi") && !blood.service_refusal_hint(caps_no_ffi).contains("allow_ffi")
+
     let layer_par = blood.ServiceRefusal.LayerParallel { layer: "std.sys.SystemFs", services: "std.sys.Fs" }
     assert blood.service_refusal_message(layer_par).contains("cannot provide layer `std.sys.SystemFs`") && blood.service_refusal_message(layer_par).contains("par_map") && blood.service_refusal_message(layer_par).contains("needs { std.sys.Fs }")
     assert blood.service_refusal_hint(layer_par).contains("layers go in `provide { ... }`")

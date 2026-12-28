@@ -550,6 +550,45 @@ pub fn pkg_ffi_blocking_local_edges(found: Vec<PkgFound>, roots: Vec<u64>, targe
         if pkg_external_dir(found[i].dir) == target_external && found[i].manifest.name == target_name { break Option.Some(i) }
     } else { Option.None }
     let Option.Some(target_idx) = target_opt else { return [] }
+    let raw: Vec<str> = []
+    for edge in pkg_ffi_blocking_edges(found, roots, target_idx) {
+        let owner = found[edge.owner].manifest
+        let d = owner.deps[edge.dep]
+        let label = match d.source {
+            DepSource.Path { path } => path.clone()
+            _ => d.name.clone()
+        }
+        raw.push("${owner.name} -> $label")
+    }
+    lock_names_sorted(raw)
+}
+
+/// Whether `m` asks for FFI: it declares `ffi`, or allows it for one of its own `deps`.
+priv fn pkg_asks_ffi(m: PackageManifest) -> bool {
+    if m.ffi is Option.Some { return true }
+    for d in m.deps { if d.allow_ffi { break true } } else { false }
+}
+
+/// [[pkg_ffi_blocking_edges]] of `found[target]` as `PkgMeta.ffi_blocked` names them: each `Dep`
+/// and the manifest it is written in, sorted and deduplicated.
+priv fn pkg_ffi_blocked(found: Vec<PkgFound>, roots: Vec<u64>, target: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for edge in pkg_ffi_blocking_edges(found, roots, target) {
+        let owner = found[edge.owner]
+        let name = owner.manifest.deps[edge.dep].name
+        let file = if owner.dir == "" || owner.dir == "." { "package.blood" } else { "${owner.dir}/package.blood" }
+        out.push("`Dep { name: \"$name\" }` in `$file`")
+    }
+    lock_names_sorted(out)
+}
+
+/// `found[owner].manifest.deps[dep]`, an edge that does not allow FFI.
+@derive(Copy)
+priv struct PkgFfiEdge { priv owner: u64, priv dep: u64 }
+
+/// The local edges without `allow_ffi: true` on an ordinary path from `roots` to a local member
+/// that reaches `found[target_idx]` over `allow_ffi: true` edges, or is it.
+priv fn pkg_ffi_blocking_edges(found: Vec<PkgFound>, roots: Vec<u64>, target_idx: u64) -> Vec<PkgFfiEdge> {
     let n = found.len()
     let rev_ffi: Vec<Vec<u64>> = [Vec.new<u64>() for _ in 0..n]
     let rev_local: Vec<Vec<u64>> = [Vec.new<u64>() for _ in 0..n]
@@ -601,21 +640,18 @@ pub fn pkg_ffi_blocking_local_edges(found: Vec<PkgFound>, roots: Vec<u64>, targe
         }
         continue(k + 1u64)
     }
-    let raw: Vec<str> = []
+    let out: Vec<PkgFfiEdge> = []
     for u in 0..n {
         if !fwd_local.contains(u) { continue }
-        for d in found[u].manifest.deps {
-            if d.allow_ffi { continue }
-            let Option.Some(v) = pkg_dep_index(found, found[u].dir, d) else { continue }
+        let deps = found[u].manifest.deps
+        for k in 0..deps.len() {
+            if deps[k].allow_ffi { continue }
+            let Option.Some(v) = pkg_dep_index(found, found[u].dir, deps[k]) else { continue }
             if pkg_external_dir(found[v].dir) || !bwd_local.contains(v) { continue }
-            let label = match d.source {
-                DepSource.Path { path } => path.clone()
-                _ => d.name.clone()
-            }
-            raw.push("${found[u].manifest.name} -> $label")
+            out.push(PkgFfiEdge { owner: u, dep: k })
         }
     }
-    lock_names_sorted(raw)
+    out
 }
 
 priv fn pkg_dep_ffi_eligible(out: Vec<blood.PkgMeta>, root_idx: u64, dep_idx: u64, std_id: blood.PackageId, compiler_id: blood.PackageId) -> bool {
@@ -737,6 +773,12 @@ priv fn pkg_table(found: Vec<PkgFound>, vouched: bool, root: Option<PackageManif
         if in_seen && found[i].manifest.ffi is Option.Some {
             out[i].allow_ffi = true
             out[i].caps = out[i].caps | blood.Cap.Ffi.bit()
+        }
+    }
+    // Read off the ordinary graph under either purpose, so a package's metadata stays the same.
+    for i in 0..found.len() {
+        if !out[i].is_external && !ord_seen.contains(i) && pkg_asks_ffi(found[i].manifest) {
+            out[i].ffi_blocked = pkg_ffi_blocked(found, roots, i)
         }
     }
     let std_id = blood.PackageId.of_root("std")

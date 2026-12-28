@@ -342,7 +342,7 @@ priv fn provide_pkg_cap_refusal(env: Env, pkg: blood.PkgMeta, p: blood.SlotPath,
     let is_test = env.subject_kind is SubjectKind.Test && env.own.node is blood.SigNode.Test { .. }
     Option<blood.ServiceRefusal>.Some { value: blood.ServiceRefusal.PackageCaps {
         layer: provide_row_name(env, p), missing, own: own_missing,
-        is_test, external: pkg.is_external, test_caps: pkg.test_caps,
+        is_test, external: pkg.is_external, test_caps: pkg.test_caps, ffi_blocked: pkg.ffi_blocked.clone(),
     } }
 }
 

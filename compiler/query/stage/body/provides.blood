@@ -1126,7 +1126,7 @@ priv fn body_check_entry_providers<R: blood_core.Reads + FrontReads>(
         if meta is .Some(pkg) && blood.cap_dots(missing).len() != 0 {
             let refusal = blood.ServiceRefusal.PackageCaps {
                 layer: pname, missing, own: missing,
-                is_test: false, external: pkg.is_external, test_caps: pkg.test_caps,
+                is_test: false, external: pkg.is_external, test_caps: pkg.test_caps, ffi_blocked: pkg.ffi_blocked.clone(),
             }
             return .Some(ConductFault.Rejected {
                 stage: .Access,

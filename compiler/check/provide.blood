@@ -135,9 +135,9 @@ fn provide_refusal_via(d: blood.Diag, move via_layer: str, move via_service: str
         if d.args[k] is blood.DiagArg.Refusal { refusal: blood.ServiceRefusal.PackageCaps { .. } } { break Option<u64>.Some(k) }
     } else { Option<u64>.None }
     let .Some(k) = found else { return d.clone() }
-    let blood.DiagArg.Refusal { refusal: blood.ServiceRefusal.PackageCaps { layer, missing, own, is_test, external, test_caps, .. } } = d.args[k] else { return d.clone() }
+    let blood.DiagArg.Refusal { refusal: blood.ServiceRefusal.PackageCaps { layer, missing, own, is_test, external, test_caps, ffi_blocked, .. } } = d.args[k] else { return d.clone() }
     let args = d.args.clone()
-    args[k] = blood.DiagArg.Refusal { refusal: blood.ServiceRefusal.PackageCaps { layer: layer.clone(), missing, own, is_test, external, test_caps, via_layer, via_service } }
+    args[k] = blood.DiagArg.Refusal { refusal: blood.ServiceRefusal.PackageCaps { layer: layer.clone(), missing, own, is_test, external, test_caps, via_layer, via_service, ffi_blocked: ffi_blocked.clone() } }
     blood.Diag { code: d.code, site: d.site, args }
 }
 

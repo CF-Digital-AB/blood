@@ -665,7 +665,7 @@ enum CatalogSlot { Accepted, Staged }
 
 priv const CATALOG_MAX_BODY: u64 = 64 * 1024 * 1024
 priv const CATALOG_MAGIC: u32 = 0x50433242u32
-priv const CATALOG_VERSION: u32 = 8u32
+priv const CATALOG_VERSION: u32 = 9u32
 const CATALOG_HEADER_LEN: u64 = 88u64
 const CATALOG_DECLS_CHUNK_LEN: u64 = blood.ingest.CHUNK_AUTH_MAX_BYTES
 priv const CATALOG_MAX_TABLE: u64 = ((CATALOG_MAX_BODY - 1u64) / CATALOG_DECLS_CHUNK_LEN + 1u64) * 32u64

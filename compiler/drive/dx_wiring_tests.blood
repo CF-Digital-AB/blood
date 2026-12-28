@@ -611,6 +611,37 @@ test "dx wiring: type_mismatch names a type that only a method call reaches" {
     }
 }
 
+test "dx wiring: a refused C layer names the Dep that lacks allow_ffi" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let dir = std.os.temp_dir(sse_tmp(), "dx-ffi-blocked")?
+        defer { std.os.remove_all(dir) ?? () }
+        let root = "$dir/repo"
+        let db = "$dir/db"
+        let id = dx_id()?
+        b2b_put(root, "workspace.blood", "Workspace { members: [\"tool\", \"accounts\", \"network\"] }\n")
+        b2b_put(root, "tool/package.blood", "Package { name: \"tool\", entry: \"tool.main\", ffi: Ffi {}, deps: [Dep { name: \"accounts\" }, Dep { name: \"network\", allow_ffi: true }] }\n")
+        b2b_put(root, "tool/main.blood", "namespace tool\npub fn main() { let _ = accounts.twice(2) }\n")
+        b2b_put(root, "accounts/package.blood", "Package { name: \"accounts\", deps: [Dep { name: \"network\", allow_ffi: true }] }\n")
+        b2b_put(root, "accounts/a.blood", """
+            namespace accounts
+            pub fn twice(x: i32) -> i32 { x * 2 }
+            pub fn size(x: i32) -> i32 needs { network.Passwords } { network.Passwords.absolute(x) }
+            """)
+        b2b_put(root, "accounts/a_tests.blood", "namespace accounts\ntest \"a password\" { provide { network.Passwords } { let _ = size(-3) } }\n")
+        b2b_put(root, "network/package.blood", "Package { name: \"network\", ffi: Ffi { symbols: [\"abs\"] } }\n")
+        b2b_put(root, "network/p.blood", "namespace network\npub extern service Passwords { fn absolute(x: i32) -> i32 = \"abs\" }\n")
+        let out = dx_k2_run(db, root, .Tty, .Check { names: ["accounts/a_tests.blood"] }, id)?
+        assert out.code == 1
+        assert out.text.contains("cannot provide `network.Passwords`: `Dep { name: \"accounts\" }` in `tool/package.blood` lacks `allow_ffi: true`")
+        assert out.text.contains("add `allow_ffi: true` to that `Dep`")
+        assert !out.text.contains("does not declare")
+
+        b2b_put(root, "tool/package.blood", "Package { name: \"tool\", entry: \"tool.main\", ffi: Ffi {}, deps: [Dep { name: \"accounts\", allow_ffi: true }, Dep { name: \"network\", allow_ffi: true }] }\n")
+        let fixed = dx_k2_run(db, root, .Tty, .Check { names: ["accounts/a_tests.blood"] }, id)?
+        assert fixed.code == 0
+    }
+}
+
 test "dx wiring: type_mismatch names deep types when first or second slot hop exceeds 255" {
     provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
         let dir = std.os.temp_dir(sse_tmp(), "dx-issue-wide-slot")?

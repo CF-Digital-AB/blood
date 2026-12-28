@@ -29,8 +29,9 @@ pub enum ServiceRefusal {
     /// the package manifest lacks the caps a `provide` charges (`own` is this layer's share,
     /// `missing` the whole wiring's; `test_caps` is the manifest's test-only grant). `via_layer`
     /// is the wired layer that needs this one, and `via_service` what it serves, when the body
-    /// charged this layer only through it; both empty otherwise.
-    PackageCaps { layer: str, missing: u32, own: u32, is_test: bool, external: bool, test_caps: u32, via_layer: str = "", via_service: str = "" },
+    /// charged this layer only through it; both empty otherwise. `ffi_blocked` is the package's own
+    /// (`PkgMeta.ffi_blocked`): the `Dep`s that keep FFI from it.
+    PackageCaps { layer: str, missing: u32, own: u32, is_test: bool, external: bool, test_caps: u32, via_layer: str = "", via_service: str = "", ffi_blocked: Vec<str> = [] },
     /// a layer provided inside a `par_map` / parallel task closure; `services` is already joined
     LayerParallel { layer: str, services: str },
     /// a layer provided inside a lifted or `fn` closure
@@ -893,13 +894,18 @@ pub fn non_exhaustive_catch_message(spelled: Option<str>) -> str {
 /// stage's prose: the refusing site said which fact it had.
 pub fn service_refusal_message(r: ServiceRefusal) -> str {
     match r {
-        ServiceRefusal.PackageCaps { layer, missing, own, via_layer, via_service, is_test: _, external: _, test_caps: _ } => {
+        ServiceRefusal.PackageCaps { layer, missing, own, via_layer, via_service, ffi_blocked, is_test: _, external: _, test_caps: _ } => {
             let named = if layer != "" { "cannot provide `$layer`" } else { "cannot provide this layer" }
             let base = if via_layer == "" { named } else if via_service == "" { "$named, which `$via_layer` needs" } else { "$named, which `$via_service` needs through its layer `$via_layer`" }
             let subject = if missing != own { "$base (and other layers in this `provide`)" } else { base }
-            let dots = cap_dots(missing)
+            let blocked = ffi_is_blocked(missing, ffi_blocked)
+            let dots = cap_dots(if blocked { missing & ~Cap.Ffi.bit() } else { missing })
             let noun = if dots.len() == 1 { "capability" } else { "capabilities" }
-            "$subject: package does not declare $noun ${std.text.join(dots, ", ")}"
+            let caps = "package does not declare $noun ${std.text.join(dots, ", ")}"
+            if !blocked { return "$subject: $caps" }
+            let verb = if ffi_blocked.len() == 1 { "lacks" } else { "lack" }
+            let deps = "${std.text.join(ffi_blocked, " and ")} $verb `allow_ffi: true`"
+            if dots.len() == 0 { "$subject: $deps" } else { "$subject: $caps, and $deps" }
         }
         ServiceRefusal.LayerParallel { layer, services } => {
             let clause = layer_needs_clause(layer, services)
@@ -995,10 +1001,21 @@ priv fn package_caps_hint(missing: u32, is_test: bool, external: bool, test_caps
     }
 }
 
+/// Whether FFI is missing only because a `Dep` on the way to the package does not allow it.
+priv fn ffi_is_blocked(missing: u32, ffi_blocked: Vec<str>) -> bool {
+    (missing & Cap.Ffi.bit()) != 0 && ffi_blocked.len() != 0
+}
+
 /// The one action a service refusal leaves the reader: the exact spelling that unblocks it.
 pub fn service_refusal_hint(r: ServiceRefusal) -> str {
     match r {
-        ServiceRefusal.PackageCaps { missing, is_test, external, test_caps, layer: _, own: _, via_layer: _, via_service: _ } => package_caps_hint(missing, is_test, external, test_caps)
+        ServiceRefusal.PackageCaps { missing, is_test, external, test_caps, ffi_blocked, layer: _, own: _, via_layer: _, via_service: _ } => {
+            if !ffi_is_blocked(missing, ffi_blocked) { return package_caps_hint(missing, is_test, external, test_caps) }
+            let what = if ffi_blocked.len() == 1 { "that `Dep`" } else { "those `Dep`s" }
+            let add = "add `allow_ffi: true` to $what: every `Dep` on the way from a program to a package that uses C needs it"
+            let rest = missing & ~Cap.Ffi.bit()
+            if cap_dots(rest).len() == 0 { add } else { "$add. Also ${package_caps_hint(rest, is_test, external, test_caps)}" }
+        }
         ServiceRefusal.LayerParallel { layer: _, services: _ } | ServiceRefusal.LayerClosure { layer: _, services: _ } | ServiceRefusal.LayerFunction { layer: _, services: _ } =>
             "layers go in `provide { ... }` at `main` or `test`; in a function signature's `needs { ... }` clause, name the service (e.g. `std.sys.Fs`), never a layer"
         ServiceRefusal.UnsafeInClosure =>
