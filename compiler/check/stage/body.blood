@@ -386,6 +386,8 @@ priv const STAGE_SPELL_MAX_BYTES: u64 = 256
 priv struct StageSpell {
     priv out: str = ""
     priv steps: u64 = 0
+    /// The name of each `Named` node, or empty: then a named type can't be spelled.
+    priv names: Vec<str> = []
 }
 
 priv fn StageSpell.push(mut st: StageSpell, text: str) -> bool {
@@ -425,6 +427,15 @@ priv fn StageSpell.node(mut st: StageSpell, types: blood.Types, idx: u64, depth:
                 if !st.node(types, blood.Ordinal.index(items[i]), next) { return false }
             }
             (n != 1 || st.push(",")) && st.push(")")
+        }
+        .Named { args, .. } if idx < st.names.len() && st.names[idx] != "" => {
+            let name = st.names[idx].clone()
+            if !st.push(name) { return false }
+            for i in 0..args.len() {
+                if !st.push(if i == 0 { "<" } else { ", " }) { return false }
+                if !st.node(types, blood.Ordinal.index(args[i]), next) { return false }
+            }
+            args.len() == 0 || st.push(">")
         }
         _ => false
     }
@@ -501,6 +512,43 @@ priv fn stage_enrich_unit_return_diags(
     [stage_enrich_unit_return_diag(env, body, diag) for diag in diags]
 }
 
+/// Whether `t` names a type past the definition's own slots: one that only a call it resolved here
+/// reaches, as `s.chars()` reaches `std.text.Char`. No later stage keeps the slots of a refused
+/// body, so only the checker can name such a type.
+priv fn stage_type_unwritten(env: Env, t: blood.TyTree) -> bool {
+    for node in t.types.nodes {
+        let slot = match node {
+            .Named { slot, .. } | .Variant { slot, .. } => slot
+            _ => continue
+        }
+        if slot.slots.len() != 0 && slot.slots[0].to_u64() >= env.d.slots.len() { break true }
+    } else { false }
+}
+
+/// `diag` with both types spelled out when the renderer would have no name for one of them.
+/// A word that the site wrote stays the only one.
+priv fn stage_name_types(env: Env, diag: blood.Diag) -> blood.Diag {
+    if !(diag.code is .TypeMismatch) || diag.args.len() != 2 { return diag.clone() }
+    let .Ty { ty: want } = diag.args[0] else { return diag.clone() }
+    let .Ty { ty: got } = diag.args[1] else { return diag.clone() }
+    if !stage_type_unwritten(env, want) && !stage_type_unwritten(env, got) { return diag.clone() }
+    let .Some(w) = stage_spell_named(env, want) else { return diag.clone() }
+    let .Some(g) = stage_spell_named(env, got) else { return diag.clone() }
+    let args = diag.args.clone()
+    args.push(.Word { text: "expected `$w`, found `$g`" })
+    blood.Diag { code: diag.code, site: diag.site, args }
+}
+
+/// `t` spelled as [[stage_spell_simple]] does, with the names that the checked environment knows.
+priv fn stage_spell_named(env: Env, t: blood.TyTree) -> Option<str> {
+    let names: Vec<str> = []
+    for node in t.types.nodes {
+        names.push(if node is .Named { slot, .. } { call_target_name(env, slot) ?? "" } else { "" })
+    }
+    let st = StageSpell { names }
+    if st.node(t.types, blood.Ordinal.index(t.root), 0) { .Some(st.out) } else { .None }
+}
+
 /// Check `body` against `s.ret` under a managed elaboration frame, applying `refine_read_known`
 /// when the tail is closed, finalizing obligations, draining view and recovered diagnostics, and
 /// checking `stage_result_owned`. Resets `s.elab.managed = false` on every exit (including
@@ -532,7 +580,10 @@ pub fn stage_check_body_root(env: Env, mut s: State, body: std.meta.Expr, scope:
         stage_check_recovered(mut s)?
         checked
     } catch {
-        blood.Rejected { diags } => fail reject_recovered(mut s, diags)
+        blood.Rejected { diags } => {
+            let all = reject_recovered(mut s, diags)
+            fail blood.Rejected { diags: [stage_name_types(env, d) for d in all.diags] }
+        }
         _ => ?
     }
     stage_result_owned(env, mut s, root, at)?

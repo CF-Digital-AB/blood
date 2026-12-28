@@ -575,6 +575,42 @@ test "dx wiring: query_issue_contexts hydrates deep callee-signature slot names"
     }
 }
 
+test "dx wiring: type_mismatch names a type that only a method call reaches" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let dir = std.os.temp_dir(sse_tmp(), "dx-issue-method-type")?
+        defer { std.os.remove_all(dir) ?? () }
+        let root = "$dir/repo"
+        let db = "$dir/db"
+        let id = dx_id()?
+        b2b_put(root, "package.blood", DX_APP_PKG)
+        b2b_put(root, "src/lib.blood", """
+            namespace lib
+            pub type Small = u32 where self < 100
+            pub struct Pair<T> { a: T, b: T }
+            pub struct Bag { n: Small }
+            pub fn Bag.small(b: Bag) -> Small { b.n }
+            pub fn Bag.pair(b: Bag) -> Pair<Small> { Pair { a: b.n, b: b.n } }
+            pub fn Bag.take(_b: Bag, _p: Pair<Small>) {}
+            """)
+        b2b_put(root, "src/demo.blood", """
+            namespace demo
+            fn as_text(_s: str) {}
+            fn bad_small(b: lib.Bag) { as_text(b.small()) }
+            fn bad_pair(b: lib.Bag) { as_text(b.pair()) }
+            fn bad_take(b: lib.Bag) { b.take("no") }
+            """)
+        let out = dx_k2_run(db, root, .Tty, .Check { names: ["src/demo.blood"] }, id)?
+        assert out.code == 1
+        let js = dx_k2_run(db, root, .Json, .Check { names: ["src/demo.blood"] }, id)?
+        assert dx_valid_json(js.text)
+        for text in ["expected `str`, found `lib.Small`", "expected `str`, found `lib.Pair<lib.Small>`", "expected `lib.Pair<lib.Small>`, found `str`"] {
+            assert out.text.contains(text)
+            assert js.text.contains(text)
+        }
+        assert !out.text.contains("another type") && !js.text.contains("another type")
+    }
+}
+
 test "dx wiring: type_mismatch names deep types when first or second slot hop exceeds 255" {
     provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
         let dir = std.os.temp_dir(sse_tmp(), "dx-issue-wide-slot")?
