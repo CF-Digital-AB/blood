@@ -3085,6 +3085,70 @@ test "Fs.write_durable replaces atomically on SystemFs with the asked flush and 
     }
 }
 
+/// The mode of every file that a write creates.
+priv shareable service CreateModes {
+    fn note(mode: u32);
+    fn take() -> Vec<u32>;
+}
+
+priv layer CreateModesLive: CreateModes {
+    let seen: std.sync.Shared<std.sync.Mutex<Vec<u32>>> = std.sync.Shared.new_mutex<Vec<u32>>([])
+    fn note(mode: u32) { seen.with_mutex(|mut s: Vec<u32>| { s.push(mode) }) }
+    fn take() -> Vec<u32> { seen.with_mutex(|mut s: Vec<u32>| -> Vec<u32> { std.mem.take(mut s) }) }
+}
+
+priv layer CreateModesFs: std.sys.Fs needs { std.sys.Fs, CreateModes } {
+    fn native_fd(_fd: std.os.Fd) -> Option<std.sys.NativeFileFd> { .None }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        CreateModes.note(mode)
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    ..
+}
+
+test "Fs.write_atomic_mode and Fs.write_durable_mode create the staged file with the asked mode" {
+    provide { std.os.Libc, std.sys.SystemFs, CreateModesLive } {
+        let dir = std.os.temp_dir("/tmp", "b2_fs_wmode")?
+        defer { let _ = try std.os.remove_all(dir) }
+        let target = std.path.join(dir, "secret.key")
+        let os_target = std.path.OsPath.from_str(target)
+        provide { CreateModesFs } {
+            std.sys.Fs.write_atomic(target, b"a")?
+            std.sys.Fs.write_atomic_os(os_target, b"b")?
+            std.sys.Fs.write_durable(target, b"c", .Stable)?
+            std.sys.Fs.write_durable_os(os_target, b"d", .Ordered)?
+            assert CreateModes.take() == [0o644, 0o644, 0o644, 0o644]
+            std.sys.Fs.write_atomic_mode(target, b"e", 0o600)?
+            assert std.sys.Fs.read_text(target)? == "e"
+            std.sys.Fs.write_durable_mode(target, b"f", .Stable, 0o400)?
+            assert std.sys.Fs.read_text(target)? == "f"
+            assert CreateModes.take() == [0o600, 0o400]
+        }
+        assert count_tmp_entries(dir)? == 0
+    }
+}
+
+test "Fs.write_atomic_mode and Fs.write_durable_mode leave the asked mode on the file, whatever was there" {
+    if std.os.target() is .Windows { return }
+    provide { std.os.Libc, std.sys.SystemFs } {
+        let dir = std.os.temp_dir("/tmp", "b2_fs_wmode_bits")?
+        defer { let _ = try std.os.remove_all(dir) }
+        let target = std.path.join(dir, "secret.key")
+        std.sys.Fs.write_atomic(target, b"open to all")?
+        assert (std.sys.stat_mode(std.os.lstat(target)?) & 0o777) != 0o600
+        std.sys.Fs.write_atomic_mode(target, b"a", 0o600)?
+        assert (std.sys.stat_mode(std.os.lstat(target)?) & 0o7777) == 0o600
+        std.sys.Fs.write_atomic(target, b"open to all")?
+        std.sys.Fs.write_durable_mode(target, b"b", .Stable, 0o600)?
+        assert (std.sys.stat_mode(std.os.lstat(target)?) & 0o7777) == 0o600
+        assert std.sys.Fs.read_text(target)? == "b"
+        // `write` starts at 0600 by itself and then keeps what the file has.
+        let kept = std.path.join(dir, "kept.key")
+        std.sys.Fs.write(kept, std.bytes.of_str("c"))?
+        assert (std.sys.stat_mode(std.os.lstat(kept)?) & 0o7777) == 0o600
+    }
+}
+
 test "Fs.write_durable flushes, closes before rename, and removes the temp on every fault" {
     provide { std.os.Libc, std.sys.SystemFs, AtomicFaultCtrlLive } {
         let dir: str = std.os.temp_dir("/tmp", "b2_fs_wd_fault")?
